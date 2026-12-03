@@ -1,7 +1,7 @@
 # Change a version here. The Release workflow starts when the change is on main.
-variable "UBUNTU_IMAGE" { default = "ubuntu:noble-20261110.1" }
+variable "UBUNTU_IMAGE" { default = "ubuntu:noble-20261120.1" }
 variable "UBUNTU_VERSION" { default = "24-04" }
-variable "NODE_VERSION" { default = "26.13.1" }
+variable "NODE_VERSION" { default = "26.14.0" }
 variable "FFMPEG_VERSION" { default = "7.1.1" }
 variable "CHROME_VERSION" { default = "158" }
 variable "FIREFOX_VERSION" { default = "161" }
