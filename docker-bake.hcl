@@ -4,7 +4,7 @@ variable "UBUNTU_VERSION" { default = "24-04" }
 variable "NODE_VERSION" { default = "26.14.0" }
 variable "FFMPEG_VERSION" { default = "7.1.1" }
 variable "CHROME_VERSION" { default = "158" }
-variable "FIREFOX_VERSION" { default = "161" }
+variable "FIREFOX_VERSION" { default = "162" }
 variable "EDGE_VERSION" { default = "158" }
 
 # The Release workflow updates these lines. Keep each on one line.
