@@ -5,7 +5,7 @@ variable "NODE_VERSION" { default = "26.15.0" }
 variable "FFMPEG_VERSION" { default = "7.1.1" }
 variable "CHROME_VERSION" { default = "159" }
 variable "FIREFOX_VERSION" { default = "162" }
-variable "EDGE_VERSION" { default = "158" }
+variable "EDGE_VERSION" { default = "159" }
 
 # The Release workflow updates these lines. Keep each on one line.
 variable "NODE_PUBLISHED_TAG" { default = "ubuntu-24-04-nodejs-26.15.0-20261209" }
