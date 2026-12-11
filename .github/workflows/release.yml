@@ -120,6 +120,7 @@ jobs:
       contents: write
     outputs:
       webbrowsers_tag: ${{ steps.tag.outputs.webbrowsers_tag }}
+      node_tag: ${{ steps.tag.outputs.node_tag }}
     env:
       DATE: ${{ needs.prepare.outputs.date }}
       START_AT: ${{ needs.prepare.outputs.start_at }}
@@ -154,6 +155,9 @@ jobs:
             if [ "$target" = browsers ]; then
               echo "webbrowsers_tag=${image#*:}" >> "$GITHUB_OUTPUT"
             fi
+            if [ "$target" = node ]; then
+              echo "node_tag=${image#*:}" >> "$GITHUB_OUTPUT"
+            fi
           done
 
       - name: Save the published tags
@@ -164,21 +168,40 @@ jobs:
           git commit -am "Published images $DATE"
           git push
 
-  # Open a pull request in each project that uses the new browsers image.
-  # The project's own CI tests it and a maintainer merges it.
+  # Open a pull request in each project that uses a new image: the browsers
+  # image in sitespeed.io and Browsertime, the node image in onlinetest. The
+  # project's own CI tests it and a maintainer merges it.
   update-dockerfiles:
     needs: [prepare, publish]
-    if: ${{ needs.publish.outputs.webbrowsers_tag != '' }}
+    if: ${{ needs.publish.outputs.webbrowsers_tag != '' || needs.publish.outputs.node_tag != '' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        repository: [sitespeed.io, browsertime]
+        include:
+          - repository: sitespeed.io
+            image: webbrowsers
+            dockerfiles: Dockerfile
+          - repository: browsertime
+            image: webbrowsers
+            dockerfiles: Dockerfile
+          - repository: onlinetest
+            image: node
+            dockerfiles: server/Dockerfile testrunner/Dockerfile
     env:
-      BRANCH: update-webbrowsers
-      TAG: ${{ needs.publish.outputs.webbrowsers_tag }}
+      IMAGE: ${{ matrix.image }}
+      DOCKERFILES: ${{ matrix.dockerfiles }}
+      BRANCH: update-${{ matrix.image }}
+      # Each project gets only the tag of its own image, or nothing
+      TAG: ${{ matrix.image == 'node' && needs.publish.outputs.node_tag || matrix.image == 'webbrowsers' && needs.publish.outputs.webbrowsers_tag || '' }}
     steps:
+      # This release did not build the image that the project uses
+      - name: Check the tag
+        id: check
+        run: echo "skip=$([ -z "$TAG" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
       - name: Get a GitHub App token
+        if: ${{ steps.check.outputs.skip == 'false' }}
         id: app-token
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
@@ -188,28 +211,35 @@ jobs:
           repositories: ${{ matrix.repository }}
 
       - name: Checkout
+        if: ${{ steps.check.outputs.skip == 'false' }}
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           repository: ${{ github.repository_owner }}/${{ matrix.repository }}
           token: ${{ steps.app-token.outputs.token }}
 
       - name: Open or update the pull request
+        if: ${{ steps.check.outputs.skip == 'false' }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           APP_USER: ${{ steps.app-token.outputs.app-slug }}[bot]
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           CHANGES: ${{ needs.prepare.outputs.changes }}
         run: |
-          old_tag=$(sed -n 's|^FROM sitespeedio/webbrowsers:||p' Dockerfile)
-          sed -i "s|^FROM sitespeedio/webbrowsers:.*$|FROM sitespeedio/webbrowsers:$TAG|" Dockerfile
-          git diff --quiet Dockerfile && exit 0
+          read -r -a files <<< "$DOCKERFILES"
+          old_tag=$(sed -n "s|^FROM sitespeedio/$IMAGE:||p" "${files[0]}")
+          sed -i "s|^FROM sitespeedio/$IMAGE:.*$|FROM sitespeedio/$IMAGE:$TAG|" "${files[@]}"
+          git diff --quiet -- "${files[@]}" && exit 0
           git config user.name "$APP_USER"
           git config user.email "$(gh api "/users/$APP_USER" --jq .id)+$APP_USER@users.noreply.github.com"
           git checkout -B "$BRANCH"
-          git commit -m "Use sitespeedio/webbrowsers:$TAG" Dockerfile
+          git commit -m "Use sitespeedio/$IMAGE:$TAG" -- "${files[@]}"
           git push -f origin "$BRANCH"
-          title="Use sitespeedio/webbrowsers:$TAG"
-          body="The [release of the Docker base images]($RUN_URL) published \`sitespeedio/webbrowsers:$TAG\`. It replaces \`$old_tag\`."
+          title="Use sitespeedio/$IMAGE:$TAG"
+          body="The [release of the Docker base images]($RUN_URL) published \`sitespeedio/$IMAGE:$TAG\`. It replaces \`$old_tag\`."
+          # The node image has only Ubuntu and NodeJS
+          if [ "$IMAGE" = node ]; then
+            CHANGES=$(grep -E '^(UBUNTU_|NODE_)' <<< "$CHANGES" || true)
+          fi
           if [ -n "$CHANGES" ]; then
             body+=$'\n\nChanged versions:\n'"$(sed 's/^/- /' <<< "$CHANGES")"
           else
